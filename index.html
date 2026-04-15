@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Memory node</title>
+  <link rel="icon" href="Favicon/Group 5.png" type="image.png">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #f8f8f6;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      font-family: sans-serif;
+    }
+
+    #cc {
+      width: 100vw;
+      height: 100vh;
+      background: #f8f8f6;
+      position: relative;
+      overflow: hidden;
+      cursor: grab;
+      user-select: none;
+    }
+    #cc:active { cursor: grabbing; }
+
+    #hint {
+      position: absolute;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(0,0,0,0.25);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    #zoom-info {
+      position: absolute;
+      top: 18px;
+      right: 18px;
+      color: rgba(0,0,0,0.2);
+      font-size: 10px;
+      font-family: monospace;
+      pointer-events: none;
+      letter-spacing: 0.06em;
+    }
+    #lbl {
+      position: absolute;
+      top: 18px;
+      left: 18px;
+      color: rgba(0,0,0,0.6);
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      opacity: 0;
+      transition: opacity 0.4s;
+      text-transform: uppercase;
+    }
+  </style>
+</head>
+<body>
+
+<div id="cc">
+  <canvas id="c"></canvas>
+  <div id="hint">arrastra · scroll · clic para enfocar</div>
+  <div id="zoom-info">1.0×</div>
+  <div id="lbl"></div>
+</div>
+
+<!-- Three.js desde CDN (no necesitas instalar nada) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<script>
+
+/* ============================================================
+   CONFIGURACIÓN DE IMÁGENES
+   ============================================================
+
+   OPCIÓN A — Imágenes desde URL (internet):
+   Cada objeto tiene:
+     - label: texto que aparece al hacer hover
+     - url:   dirección de la imagen (jpg, png, webp)
+
+   OPCIÓN B — Imágenes locales:
+   Coloca tus imágenes en la misma carpeta que este archivo HTML,
+   por ejemplo en una subcarpeta llamada "imagenes/".
+   Luego usa la ruta relativa: "imagenes/foto1.jpg"
+
+   PARA AÑADIR MÁS IMÁGENES:
+   Simplemente agrega más objetos a este array.
+   Puedes poner todas las que quieras: 30, 50, 100...
+   La esfera las distribuye automáticamente con el algoritmo
+   de Fibonacci (distribución uniforme en la superficie).
+   Con muchas imágenes baja el valor de CARD_SIZE un poco.
+
+   ============================================================ */
+
+const ITEMS = [
+
+  /* -- EJEMPLO CON URLs DE INTERNET -- */
+  { label: "꩜",    url: "Images/camilascaicedo_01.JPG" },
+  { label: "ּ ֶָ֢.",  url: "Images/camilascaicedo_02.JPG" },
+  { label: "⋆｡𖦹°⭒˚｡⋆",        url: "Images/camilascaicedo_03.JPG" },
+  { label: "𖤓",        url: "Images/camilascaicedo_04.JPG" },
+  { label: "・・・・・",      url: "Images/camilascaicedo_05.JPG" },
+  { label: "︵",        url: "Images/camilascaicedo_06.JPG" },
+  { label: "✦︎",         url: "Images/camilascaicedo_07.JPG" },
+  { label: "ྀི",      url: "Images/camilascaicedo_08.JPG" },
+  { label: "𖣂",        url: "Images/camilascaicedo_09.JPG" },
+  { label: "✴︎",         url: "Images/camilascaicedo_10.JPG" },
+  { label: "⋆˚࿔ᝰ.ᐟ",       url: "Images/camilascaicedo_11.JPG" },
+  { label: " ೃ༄*",        url: "Images/camilascaicedo_12.JPG" },
+  { label: "⊹܀˙",      url: "Images/camilascaicedo_13.JPG" },
+  { label: "𓆸 𓊆 𓊇",        url: "Images/camilascaicedo_14.JPG" },
+  { label: " •·.·''·.·• ·˚",        url: "Images/camilascaicedo_15.JPG" },
+  { label: " ೄྀ࿐",         url: "Images/camilascaicedo_16.JPG" },
+  { label: "⊹ᡣ𐭩₊⋆",        url: "Images/camilascaicedo_17.JPG" },
+  { label: "⋆𖦹°⭒˚⋆",        url: "Images/camilascaicedo_18.JPG" },
+  { label: "∷",      url: "Images/camilascaicedo_19.JPG" },
+  { label: "☉",         url: "Images/camilascaicedo_20.JPG" },
+
+  /* -- PARA AÑADIR MÁS: copia este formato y pega aquí --
+  { label: "tu etiqueta",   url: "https://tu-imagen.com/foto.jpg" },
+  { label: "imagen local",  url: "imagenes/mi-foto.jpg" },
+  */
+
+];
+
+/* ============================================================
+   AJUSTES GLOBALES
+   Modifica estos valores para personalizar la esfera.
+   ============================================================ */
+
+const CONFIG = {
+  RADIUS:       2.2,    // radio de la esfera (más grande = más espacio entre imágenes)
+  CARD_SIZE:    0.70,   // tamaño de cada tarjeta (baja a 0.5 si hay muchas imágenes)
+  ZOOM_DEFAULT: 5.2,    // distancia de cámara por defecto
+  ZOOM_FOCUS:   3.47,   // distancia al hacer clic (5.2 / 1.5 = 3.47 ≈ 1.5×)
+  ZOOM_MIN:     2.0,    // zoom máximo (más cerca)
+  ZOOM_MAX:     9.0,    // zoom mínimo (más lejos)
+  CONNECTIONS:  3,      // cuántos vecinos conectar con líneas (2–5 recomendado)
+  LINE_OPACITY: 0.07,   // opacidad de las líneas de conexión
+  AUTO_ROTATE:  true,   // rotación automática al inicio
+  LERP_SPEED:   0.10,   // velocidad del delay (0.01 = muy lento, 0.15 = rápido)
+  DAMPING: 0.92,
+  TRAIL: 0.55,
+};
+
+/* ============================================================
+   MOTOR 3D — No necesitas modificar nada de aquí en adelante
+   a menos que quieras cambiar comportamiento avanzado.
+   ============================================================ */
+
+const container = document.getElementById('cc');
+const canvas    = document.getElementById('c');
+const zoomInfo  = document.getElementById('zoom-info');
+const lblEl     = document.getElementById('lbl');
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setClearColor(0xf8f8f6, 1);
+
+const scene  = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 1000);
+camera.position.z = CONFIG.ZOOM_DEFAULT;
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+const dir = new THREE.DirectionalLight(0xffffff, 0.4);
+dir.position.set(3, 5, 5);
+scene.add(dir);
+
+/* ── Carga de texturas ── */
+
+// makeCardFallback: muestra mientras la imagen carga (o si falla)
+function makeCardFallback(label) {
+  const size = 256;
+  const cv   = document.createElement('canvas');
+  cv.width   = size; cv.height = size;
+  const ctx  = cv.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+  ctx.lineWidth   = 1.5;
+  ctx.strokeRect(8, 8, size - 16, size - 16);
+  ctx.fillStyle = 'rgba(0,0,0,0.06)';
+  ctx.beginPath();
+  ctx.arc(size/2, size/2 - 14, 22, 0, Math.PI*2);
+  ctx.fill();
+  ctx.fillStyle   = 'rgba(0,0,0,0.8)';
+  ctx.font        = '500 18px sans-serif';
+  ctx.textAlign   = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, size/2, size/2 + 46);
+  return new THREE.CanvasTexture(cv);
+}
+
+const loader    = new THREE.TextureLoader();
+const group     = new THREE.Group();
+const cards     = [];
+const positions = [];
+const N         = ITEMS.length;
+
+ITEMS.forEach((item, i) => {
+  // Distribución de Fibonacci para espaciado uniforme
+  const phi   = Math.acos(1 - 2 * (i + 0.5) / N);
+  const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+  const x = CONFIG.RADIUS * Math.sin(phi) * Math.cos(theta);
+  const y = CONFIG.RADIUS * Math.cos(phi);
+  const z = CONFIG.RADIUS * Math.sin(phi) * Math.sin(theta);
+  positions.push(new THREE.Vector3(x, y, z));
+
+  const geo = new THREE.PlaneGeometry(CONFIG.CARD_SIZE, CONFIG.CARD_SIZE);
+  const mat = new THREE.MeshLambertMaterial({
+    map:         makeCardFallback(item.label),
+    transparent: true,
+    opacity:     1,
+    side:        THREE.DoubleSide,
+  });
+
+  if (item.url) {
+  loader.load(
+    item.url,
+    (tex) => {
+      const img = tex.image;
+      const aspect = img.width / img.height;
+
+      // Reemplaza geometría para respetar proporción
+      mesh.geometry.dispose();
+      mesh.geometry = new THREE.PlaneGeometry(
+        CONFIG.CARD_SIZE * aspect,
+        CONFIG.CARD_SIZE
+      );
+
+      mat.map = tex;
+      mat.needsUpdate = true;
+    },
+      undefined,
+      (err) => {
+        // Error: mantiene el placeholder con la etiqueta
+        console.warn(`No se pudo cargar: ${item.url}`, err);
+      }
+    );
+  }
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x, y, z);
+  mesh.lookAt(0, 0, 0);
+  mesh.rotateY(Math.PI);
+  mesh.userData = { label: item.label, index: i };
+
+  group.add(mesh);
+  cards.push(mesh);
+});
+
+/* ── Líneas de conexión ── */
+const lineMat = new THREE.LineBasicMaterial({
+  color:       0x000000,
+  transparent: true,
+  opacity:     CONFIG.LINE_OPACITY,
+});
+
+positions.forEach((pos, i) => {
+  const neighbors = positions
+    .map((p, j) => ({ j, d: pos.distanceTo(p) }))
+    .filter(x => x.j !== i)
+    .sort((a, b) => a.d - b.d)
+    .slice(0, CONFIG.CONNECTIONS);
+
+  neighbors.forEach(({ j }) => {
+    if (j > i) {
+      const geo  = new THREE.BufferGeometry().setFromPoints([pos.clone(), positions[j].clone()]);
+      const line = new THREE.Line(geo, lineMat.clone());
+      group.add(line);
+    }
+  });
+});
+
+/* ── Esfera guía ── */
+const sGeo = new THREE.SphereGeometry(CONFIG.RADIUS, 24, 14);
+const sMat = new THREE.MeshLambertMaterial({ color: 0xdddddd, transparent: true, opacity: 0.04 });
+group.add(new THREE.Mesh(sGeo, sMat));
+
+scene.add(group);
+
+/* ── Estado de interacción ── */
+let isDragging  = false;
+let prevX = 0,  prevY = 0;
+let velX  = 0,  velY  = 0;
+let rotX  = 0,  rotY  = 0;
+let targetRotX  = 0, targetRotY = 0;
+let zoom        = CONFIG.ZOOM_DEFAULT;
+let targetZoom  = CONFIG.ZOOM_DEFAULT;
+let hoveredCard = null;
+let focusedCard = null;
+let focusTarget = null;
+let autoRotate  = CONFIG.AUTO_ROTATE;
+
+const raycaster = new THREE.Raycaster();
+const mouse     = new THREE.Vector2();
+
+/* ── Resize ── */
+function resize() {
+  const w = container.clientWidth, h = container.clientHeight;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+resize();
+window.addEventListener('resize', resize);
+
+/* ── Eventos de mouse ── */
+container.addEventListener('mousedown', e => {
+  isDragging = true;
+  autoRotate = false;
+  prevX = e.clientX; prevY = e.clientY;
+  velX  = 0; velY = 0;
+});
+window.addEventListener('mouseup', () => { isDragging = false; });
+
+window.addEventListener('mousemove', e => {
+  if (isDragging) {
+    const dx = e.clientX - prevX, dy = e.clientY - prevY;
+    velX = dx * 0.006; velY = dy * 0.006;
+    targetRotY += dx * 0.006;
+    targetRotX += dy * 0.006;
+    prevX = e.clientX; prevY = e.clientY;
+    return;
+  }
+  const rect = container.getBoundingClientRect();
+  mouse.x =  ((e.clientX - rect.left) / rect.width)  * 2 - 1;
+  mouse.y = -((e.clientY - rect.top)  / rect.height) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(cards);
+  if (hits.length > 0) {
+    const card = hits[0].object;
+    if (hoveredCard !== card) {
+      hoveredCard = card;
+      container.style.cursor = 'pointer';
+      lblEl.textContent      = card.userData.label;
+      lblEl.style.opacity    = '1';
+    }
+  } else {
+    hoveredCard             = null;
+    container.style.cursor  = 'grab';
+    lblEl.style.opacity     = '0';
+  }
+});
+
+container.addEventListener('wheel', e => {
+  e.preventDefault();
+  targetZoom += e.deltaY * 0.012;
+  targetZoom  = Math.max(CONFIG.ZOOM_MIN, Math.min(CONFIG.ZOOM_MAX, targetZoom));
+}, { passive: false });
+
+container.addEventListener('click', e => {
+  if (Math.abs(velX) > 0.015 || Math.abs(velY) > 0.015) return;
+  const rect = container.getBoundingClientRect();
+  mouse.x =  ((e.clientX - rect.left) / rect.width)  * 2 - 1;
+  mouse.y = -((e.clientY - rect.top)  / rect.height) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(cards);
+  if (hits.length > 0) {
+    const card = hits[0].object;
+    if (focusedCard === card) {
+      focusedCard = null; focusTarget = null;
+      targetZoom  = CONFIG.ZOOM_DEFAULT;
+    } else {
+      focusedCard = card;
+      const pos   = card.position.clone();
+      focusTarget = {
+        rotY: -Math.atan2(pos.x, pos.z),
+        rotX:  Math.asin(Math.max(-1, Math.min(1, pos.y / CONFIG.RADIUS))),
+      };
+      targetZoom = CONFIG.ZOOM_FOCUS;
+    }
+  }
+});
+
+/* ── Touch ── */
+let touchPrev = null;
+container.addEventListener('touchstart', e => {
+  autoRotate = false;
+  touchPrev  = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  velX = 0; velY = 0;
+});
+container.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (!touchPrev) return;
+  const dx = e.touches[0].clientX - touchPrev.x;
+  const dy = e.touches[0].clientY - touchPrev.y;
+  velX = dx * 0.006; velY = dy * 0.006;
+  targetRotY += dx * 0.006;
+  targetRotX += dy * 0.006;
+  touchPrev = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+}, { passive: false });
+container.addEventListener('touchend', () => { touchPrev = null; });
+
+/* ── Loop de animación ── */
+function animate() {
+  requestAnimationFrame(animate);
+
+  if (!isDragging) {
+    velX *= 0.88; velY *= 0.88;
+    targetRotY += velX;
+    targetRotX += velY;
+    if (autoRotate) targetRotY += 0.0025;
+  }
+
+  if (focusTarget) {
+    targetRotY += (focusTarget.rotY - targetRotY) * 0.03;
+    targetRotX += (focusTarget.rotX - targetRotX) * 0.03;
+  }
+
+  targetRotX = Math.max(-Math.PI / 2.1, Math.min(Math.PI / 2.1, targetRotX));
+
+  // Delay: lerp suave entre rotación actual y objetivo
+  rotX += (targetRotX - rotX) * CONFIG.LERP_SPEED;
+  rotY += (targetRotY - rotY) * CONFIG.LERP_SPEED;
+
+  group.rotation.x = rotX;
+  group.rotation.y = rotY;
+
+  zoom += (targetZoom - zoom) * 0.07;
+  camera.position.z = zoom;
+
+  // Opacidad por profundidad
+  cards.forEach(card => {
+    const wp   = card.getWorldPosition(new THREE.Vector3());
+    const dot  = -wp.clone().sub(camera.position).normalize().dot(new THREE.Vector3(0, 0, 1));
+    const t    = (dot + 1) / 2;
+    card.material.opacity = card === hoveredCard ? 1.0 : 0.35 + t * 0.65;
+    card.scale.setScalar(0.82 + t * 0.22);
+  });
+
+  zoomInfo.textContent = (CONFIG.ZOOM_DEFAULT / zoom).toFixed(1) + '×';
+  renderer.render(scene, camera);
+}
+
+animate();
+</script>
+</body>
+</html>
